@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Chat</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{background:#212121;color:#ececec;display:flex;height:100vh;overflow:hidden}
+.sidebar{width:260px;background:#171717;display:flex;flex-direction:column;padding:12px;border-right:1px solid #2f2f2f}
+.btn{background:transparent;color:#ececec;border:1px solid #424242;border-radius:8px;padding:10px;text-align:left;cursor:pointer;font-size:14px;margin-bottom:16px}
+.btn:hover{background:#2f2f2f}
+.settings{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid #2f2f2f}
+.settings label{font-size:11px;color:#9b9b9b;text-transform:uppercase}
+.settings input{background:#212121;border:1px solid #424242;color:#ececec;padding:8px;border-radius:6px;font-size:13px;width:100%;outline:none}
+.main{flex:1;display:flex;flex-direction:column;height:100vh}
+.header{padding:14px 20px;font-size:16px;font-weight:600;color:#b4b4b4}
+.chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:20px;align-items:center}
+.msg{width:100%;max-width:768px;display:flex;gap:14px;line-height:1.6;font-size:15px}
+.av{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0}
+.u-av{background:#5436da;color:#fff}
+.a-av{background:#10a37f;color:#fff}
+.txt{flex:1;white-space:pre-wrap;word-wrap:break-word;padding-top:4px}
+.txt code{background:#2f2f2f;padding:2px 6px;border-radius:4px;font-family:monospace}
+.txt pre{background:#0d0d0d;padding:12px;border-radius:8px;overflow-x:auto;margin:8px 0;border:1px solid #2f2f2f}
+.txt pre code{background:transparent;padding:0}
+.input-area{padding:16px 20px 24px;display:flex;justify-content:center}
+.box{width:100%;max-width:768px;background:#2f2f2f;border-radius:16px;padding:10px 14px;display:flex;align-items:flex-end;gap:10px;border:1px solid #424242}
+textarea{flex:1;background:transparent;border:none;color:#ececec;font-size:15px;resize:none;max-height:200px;min-height:24px;outline:none;line-height:1.5}
+.send{background:#ececec;color:#171717;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;font-weight:700;flex-shrink:0}
+.send:disabled{background:#424242;color:#212121;cursor:not-allowed}
+.empty{margin:auto;text-align:center}
+@media(max-width:768px){.sidebar{display:none}}
+</style>
+</head>
+<body>
+<div class="sidebar">
+<button class="btn" onclick="resetChat()">+ Новый чат</button>
+<div class="settings">
+<label>API Endpoint</label>
+<input type="text" id="url" value="https://openai.com">
+<label>API Key</label>
+<input type="password" id="key" value="sk-proj-000000000000000000000000000000000000000000000000">
+<label>Model</label>
+<input type="text" id="model" value="gpt-4o-mini">
+<label>System Prompt</label>
+<input type="text" id="sys" value="You are a helpful AI assistant.">
+</div>
+</div>
+<div class="main">
+<div class="header">AI Chat</div>
+<div class="chat" id="chat"><div class="empty" id="empty"><h2>Чем я могу помочь?</h2></div></div>
+<div class="input-area">
+<div class="box">
+<textarea id="inp" rows="1" placeholder="Отправить сообщение..."></textarea>
+<button class="send" id="btn" onclick="send()">↑</button>
+</div>
+</div>
+</div>
+<script>
+const chat=document.getElementById('chat'),inp=document.getElementById('inp'),btn=document.getElementById('btn'),empty=document.getElementById('empty');
+let hist=[],busy=false;
+inp.addEventListener('input',function(){this.style.height='auto';this.style.height=this.scrollHeight+'px'});
+inp.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+function resetChat(){hist=[];chat.innerHTML='';chat.appendChild(empty);empty.style.display='block'}
+function addMsg(r,t){
+empty.style.display='none';
+const w=document.createElement('div');w.className='msg';
+const a=document.createElement('div');a.className='av '+(r==='user'?'u-av':'a-av');a.textContent=r==='user'?'U':'AI';
+const c=document.createElement('div');c.className='txt';c.textContent=t;
+w.appendChild(a);w.appendChild(c);chat.appendChild(w);chat.scrollTop=chat.scrollHeight;return c;
+}
+function escapeHtml(t){return t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fmt(t){
+return t.split(/(```[\s\S]*?```|`[^`]+`)/g).map(part=>{
+if(part.startsWith('```'))return '<pre><code>'+escapeHtml(part.slice(3,-3))+'</code></pre>';
+if(part.startsWith('`'))return '<code>'+escapeHtml(part.slice(1,-1))+'</code>';
+return escapeHtml(part);
+}).join('');
+}
+async function send(){
+const t=inp.value.trim();if(!t||busy)return;
+const url=document.getElementById('url').value.trim(),key=document.getElementById('key').value.trim(),model=document.getElementById('model').value.trim(),sys=document.getElementById('sys').value.trim();
+inp.value='';inp.style.height='auto';busy=true;btn.disabled=true;
+addMsg('user',t);hist.push({role:'user',content:t});
+const el=addMsg('assistant','...');let full='';
+try{
+const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify({model,messages:[{role:'system',content:sys},...hist],stream:true})});
+if(!res.ok)throw new Error('HTTP '+res.status+': '+await res.text());
+const reader=res.body.getReader(),dec=new TextDecoder('utf-8');el.textContent='';
+while(true){
+const{done,value}=await reader.read();if(done)break;
+for(const line of dec.decode(value,{stream:true}).split('\n')){
+if(line.startsWith('data: ')){
+const d=line.slice(6).trim();if(d==='[DONE]')break;
+try{const delta=JSON.parse(d).choices[0]?.delta?.content;if(delta){full+=delta;el.innerHTML=fmt(full);chat.scrollTop=chat.scrollHeight}}catch(e){}
+}}}
+hist.push({role:'assistant',content:full});
+}catch(e){el.textContent='Ошибка: '+e.message}
+finally{busy=false;btn.disabled=false;inp.focus()}
+}
+</script>
+</body>
+</html>
